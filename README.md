@@ -35,6 +35,12 @@ The `Dockerfile` and `railway.json` are already set up.
 
 Or with the Railway CLI from this folder: `railway init` then `railway up`.
 
+## The "Make card" bookmark
+
+Many recipe sites block the server from opening their links. The home page has a **Make card** button you drag to your bookmarks bar. Open a recipe, click the bookmark, and your browser sends the page it already has to `/import`, which shows the card in the same tab. Back returns to the recipe page. The page isn't stored.
+
+The bookmark points at the address you dragged it from, so drag it from the live site, not localhost.
+
 ## Changing ingredient weights
 
 Everything lives in `app/data/weights.json`:
@@ -66,7 +72,7 @@ Anything under 5 g also stays in spoons, with grams shown in grey.
 
 ## Known limits
 
-- Some big sites block requests from cloud servers. If a link fails, copy the recipe text and use **Paste**.
+- Many big sites block automated requests. For those, use the **Make card** bookmark (see above) or **Paste**.
 - Pasted text works best with lines saying **Ingredients** and **Instructions**. Lines like **For the sauce:** become sections.
 - Weights for chopped vegetables and whole items are estimates.
 - Kosher salt assumes Diamond Crystal (Morton is ~1.7× heavier per spoon). The card notes this when it applies.

@@ -88,8 +88,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .hint { margin: 2px 0 6px; font-size: 14px; color: var(--grey); }
 .error { border-left: 4px solid var(--m0); padding: 10px 14px; margin: 0 0 24px; color: #8f1a13; background: #fdf1f0; }
 
+.setup { margin-top: 48px; }
+.setup p { margin: 0 0 12px; }
+.setup-row { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; }
+.bookmark { border: 1.5px solid var(--ink); border-radius: 3px; padding: 8px 16px; font-weight: 700; text-decoration: none; cursor: grab; }
+.setup button { border: 0; background: none; padding: 0; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
 .recent { margin-top: 48px; }
-.recent h2 { font-size: 15px; font-weight: 700; margin: 0 0 6px; }
+.setup h2, .recent h2 { font-size: 15px; font-weight: 700; margin: 0 0 6px; }
 .recent ul { list-style: none; margin: 0; padding: 0; }
 .recent a { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--rule); text-decoration: none; }
 .recent a:hover { text-decoration: underline; }

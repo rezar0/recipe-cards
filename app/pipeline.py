@@ -58,7 +58,8 @@ def fetch_html(url: str) -> str:
     if r.status_code in (401, 403, 429, 503):
         raise RecipeError(
             "That site blocked the request (it does this to servers). "
-            "Copy the recipe text from the page and use Paste instead."
+            "Open the recipe in your browser and use the Make card bookmark (below), "
+            "or copy the recipe text and use Paste."
         )
     if r.status_code >= 400:
         raise RecipeError(f"The site returned an error ({r.status_code}).")
@@ -307,8 +308,50 @@ def _sum_grams(amount, entry) -> tuple[float | None, float | None, str | None]:
     return None, None, None
 
 
+# "90g pack prosciutto", "2 x 125g balls mozzarella": the parser reads "g packs" as one
+# unit for these words, so work out the total ourselves.
+PACK_SIZE = re.compile(
+    r"^\s*(?:(?P<n>\d+)\s*(?:[x×]\s*|\s))?\(?(?P<size>\d+(?:\.\d+)?)\s*(?P<unit>kg|g|ml)\)?\s+"
+    r"(?P<word>pack|packet|ball|tub|bar|pot(?! barley)|punnet|pouch|carton|log|slab|wheel|wedge|tray|tube)"
+    r"(?:s|es)?\s+(?:of\s+)?(?=\w)", re.I)
+
+
+def split_pack(line: str) -> tuple[str, str | None]:
+    """'2 x 90g packs ham' -> ('180 g ham', '2 packs'); other lines come back unchanged."""
+    m = PACK_SIZE.match(line)
+    if not m:
+        return line, None
+    n, word = int(m["n"] or 1), m["word"].lower()
+    total = f"{n * float(m['size']):.2f}".rstrip("0").rstrip(".")
+    label = f"{n} {word if n == 1 else _plural(word)}"
+    if m["unit"].lower() == "ml":
+        label += f" ({m['size']} ml)"
+    return f"{total} {m['unit'].lower()} {line[m.end():]}", label
+
+
+STEP_UNIT = r"(tablespoons?|tbsps?|teaspoons?|tsps?|cups?|ml|g)"
+
+
+def add_missing_unit(ing: Ingredient, steps: list[str]) -> Ingredient:
+    """Some sites drop the unit ('2 olive oil'). Take it from a step that says
+    '2 tbsp olive oil', but only if the steps agree on one unit."""
+    m = re.match(r"^([\d½⅓⅔¼¾⅛⅜⅝⅞./]+) (?=[A-Za-z])", ing.line)
+    entry = TABLE.lookup(ing.name)
+    if not m or ing.grams or re.search(r"[A-Za-z]", ing.primary) or not entry or entry.each:
+        return ing
+    pat = re.compile(rf"(?<![\d./½⅓⅔¼¾⅛⅜⅝⅞]){re.escape(m[1])}\s*{STEP_UNIT}\s+(?:of\s+)?"
+                     rf"(?:the\s+)?{re.escape(ing.name)}\b", re.I)
+    units = {u.lower().rstrip("s") for step in steps for u in pat.findall(step)}
+    if len(units) != 1:
+        return ing
+    fixed = build_ingredient(ing.id, f"{m[1]} {units.pop()} {ing.line[m.end():]}", ing.section)
+    fixed.line = ing.line
+    return fixed
+
+
 def build_ingredient(idx: int, line: str, section: int) -> Ingredient:
-    p = parse_ingredient(line)
+    parse_line, pack = split_pack(line)
+    p = parse_ingredient(parse_line)
     names = [n.text for n in (p.name or [])]
     name = " and ".join(names) if names else line
     def _low(t):
@@ -361,7 +404,7 @@ def build_ingredient(idx: int, line: str, section: int) -> Ingredient:
             continue
         t = fmt_amount(a)
         parts.append(f"({t})" if (parts or getattr(a, "SINGULAR", False)) else t)
-    orig = " ".join(parts)
+    orig = pack or " ".join(parts)
     if size and src != "mass":
         orig = f"{orig} {size}".strip()
 
@@ -709,6 +752,8 @@ def build_card(raw: RawRecipe) -> dict:
             if line:
                 ings.append(build_ingredient(len(ings), line, sec_idx))
 
+    ings = [add_missing_unit(i, raw.steps) for i in ings]
+
     step_segments = annotate_steps(raw.steps, ings, [g[0] for g in raw.groups])
 
     sections = []
@@ -764,6 +809,13 @@ def card_from_url(url: str) -> dict:
     if not re.match(r"^https?://", url):
         url = "https://" + url
     html = fetch_html(url)
+    return build_card(recipe_from_html(html, url))
+
+
+def card_from_html(html: str, url: str) -> dict:
+    """Build a card from a page the visitor's own browser sent us."""
+    if not re.match(r"^https?://[^/]", url) or not html.strip():
+        raise RecipeError("The bookmark didn't send a recipe page. Open a recipe first, then use it.")
     return build_card(recipe_from_html(html, url))
 
 

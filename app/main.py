@@ -1,13 +1,15 @@
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .pipeline import RecipeError, card_from_text, card_from_url
+from .pipeline import RecipeError, card_from_html, card_from_text, card_from_url
 
 BASE = Path(__file__).parent
+MAX_PAGE_BYTES = 8 * 1024 * 1024  # recipe pages often pass the 1 MB form default
 app = FastAPI(title="Recipe Cards")
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
@@ -55,6 +57,21 @@ def card_post(request: Request, text: str = Form("")):
             status_code=422,
         )
     return templates.TemplateResponse(request, "card.html", {"c": card})
+
+
+@app.post("/import", response_class=HTMLResponse)
+async def import_page(request: Request):
+    """The "Make card" bookmark posts the page the browser already has open."""
+    form = await request.form(max_part_size=MAX_PAGE_BYTES)
+    url, html = str(form.get("url", "")), str(form.get("html", ""))
+    try:
+        card = await run_in_threadpool(card_from_html, html, url)
+    except RecipeError as e:
+        return templates.TemplateResponse(
+            request, "index.html", {"error": str(e), "url": "", "text": "", "tab": "paste"},
+            status_code=422,
+        )
+    return templates.TemplateResponse(request, "card.html", {"c": card, "from_bookmark": True})
 
 
 @app.get("/health")

@@ -9,7 +9,7 @@
   </span>
 </nav>
 
-<article class="sheet" data-card data-title="{{ c.title }}" data-url="{{ c.url or '' }}">
+<article class="sheet" data-card data-title="{{ c.title }}" data-url="{{ c.url or '' }}"{% if from_bookmark %} data-from-bookmark{% endif %}>
   <header class="head">
     <h1>{{ c.title }}</h1>
     {% if c.yields or c.total_time or c.url %}

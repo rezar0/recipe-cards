@@ -1,7 +1,11 @@
 """Run with:  python -m pytest -q"""
 from pathlib import Path
 
-from app.pipeline import build_card, recipe_from_html, recipe_from_text
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.pipeline import build_card, build_ingredient, recipe_from_html, recipe_from_text
 
 SAMPLES = Path(__file__).parent / "samples"
 
@@ -62,3 +66,57 @@ def test_paste_without_headers():
     ))
     assert c["title"] == "Simple Vinaigrette"
     assert c["count"] == 3 and len(c["steps"]) == 1
+
+
+@pytest.mark.parametrize("line, name, primary, secondary", [
+    ("90g pack prosciutto", "prosciutto", "90 g", "1 pack"),
+    ("2 x 90g packs prosciutto", "prosciutto", "180 g", "2 packs"),
+    ("125g ball mozzarella torn into thin strips", "mozzarella", "125 g", "1 ball"),
+    ("100g bar dark chocolate", "dark chocolate", "100 g", "1 bar"),
+    ("250g pack of cherry tomatoes", "cherry tomatoes", "250 g", "1 pack"),
+    ("2 x 400g cans chopped tomatoes", "chopped tomatoes", "800 g", "2 cans"),  # parser handles cans
+])
+def test_pack_sizes(line, name, primary, secondary):
+    i = build_ingredient(0, line, 0)
+    assert (i.name, i.primary, i.secondary) == (name, primary, secondary)
+
+
+def oil_card(*steps):
+    return build_card(recipe_from_text(
+        "Pasta\nIngredients\n2 olive oil plus extra for the dish\n2 eggs\n"
+        "Instructions\n" + "\n".join(steps)))
+
+
+def test_missing_unit_comes_from_the_steps():
+    c = oil_card("Heat 2 tbsp olive oil in a pan.", "Add the eggs.")
+    oil = find(c, "olive oil")
+    assert (oil.primary, oil.secondary) == ("25 g", "2 tbsp")
+    assert oil.line == "2 olive oil plus extra for the dish"
+    assert find(c, "eggs").primary == "2"
+
+
+def test_missing_unit_is_not_guessed():
+    assert find(oil_card("Heat the olive oil."), "olive oil").primary == "2"
+    assert find(oil_card("Heat 12 tbsp olive oil."), "olive oil").primary == "2"
+    assert find(oil_card("Heat 2 tbsp olive oil.", "Add 2 tsp olive oil."), "olive oil").primary == "2"
+
+
+def send_page(html, url="https://example.com/stew"):
+    # files= with no filename makes a multipart form, like the bookmark sends
+    return TestClient(app).post("/import", files={"url": (None, url), "html": (None, html)})
+
+
+def test_bookmark_import():
+    page = (SAMPLES / "stew.html").read_text(encoding="utf-8")
+    r = send_page(page)
+    assert r.status_code == 200
+    assert "data-from-bookmark" in r.text and "907 g" in r.text
+    big = page + "<!--" + "x" * 2_000_000 + "-->"       # real pages can pass 1 MB
+    assert send_page(big).status_code == 200
+
+
+def test_bookmark_import_rejects_bad_input():
+    page = (SAMPLES / "stew.html").read_text(encoding="utf-8")
+    assert send_page(page, url="javascript:alert(1)").status_code == 422
+    assert send_page("").status_code == 422
+    assert send_page("<html><body>No recipe here</body></html>").status_code == 422

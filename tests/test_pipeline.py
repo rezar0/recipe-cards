@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.labels import group_label
 from app.main import app
 from app.pipeline import build_card, build_ingredient, recipe_from_html, recipe_from_text
 
@@ -120,3 +121,44 @@ def test_bookmark_import_rejects_bad_input():
     assert send_page(page, url="javascript:alert(1)").status_code == 422
     assert send_page("").status_code == 422
     assert send_page("<html><body>No recipe here</body></html>").status_code == 422
+
+
+@pytest.mark.parametrize("names, label", [
+    (["beef chuck", "kosher salt", "black pepper", "flour"], "Meat"),
+    (["beef broth", "bay leaves"], "Liquids"),                      # not meat
+    (["chopped tomatoes", "chicken breasts"], "Meat & sauce"),
+    (["paprika", "ground cumin"], "Spices"),
+    (["red pepper", "garlic"], "Vegetables"),
+    (["olive oil"], "Oil"),
+    (["flour"], "Flour"),
+    (["gochugaru"], "Gochugaru"),                                   # unknown: use its name
+])
+def test_group_labels(names, label):
+    assert group_label(names) == label
+
+
+def test_groups_are_never_named_by_step():
+    for name in ("cookies.txt", "stew.html", "cake.txt"):
+        assert not [x for x in labels(card(name)) if x and "step" in x.lower()]
+    assert labels(card("stew.html"))[0] == "Meat"
+    assert labels(card("cookies.txt"))[-1] == "Topping"
+
+
+def test_remaining_ingredients_go_in_that_step():
+    c = build_card(recipe_from_text(
+        "Sauce\nIngredients\n1 tbsp olive oil\n1 onion\n800 g crushed tomatoes\n2 tbsp tomato paste\n1 tsp salt\n"
+        "Instructions\nHeat the oil and cook the onion.\nAdd the remaining ingredients. Simmer for 1 hour.\n"
+        "Taste and add more salt if needed."))
+    assert labels(c) == ["Aromatics", "Sauce"]                      # nothing left over in Extras
+    assert find(c, "salt").first_use[0] == 1
+    ref = next(sg for sg in c["steps"][1] if "group_ref" in sg)
+    assert "crushed tomatoes 800 g" in ref["ref_list"] and "salt 6 g" in ref["ref_list"]
+    assert "[" not in step_text(c, 3)
+
+
+def test_stock_cubes_are_not_the_meat():
+    c = build_card(recipe_from_text(
+        "Mince\nIngredients\n500 g beef mince\n2 beef bouillon cubes (, crumbled)\n1 garlic clove (, minced)\n"
+        "Instructions\nBrown the beef with the garlic.\nCrumble in the bouillon cubes."))
+    assert "beef[500 g]" in step_text(c, 1) and "[2]" not in step_text(c, 1)
+    assert "(," not in "".join(f"{i.prep} {i.comment}" for i in c["ing"].values())

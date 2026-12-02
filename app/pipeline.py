@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 import httpx
 from ingredient_parser import parse_ingredient
 
+from .labels import finishing, group_label, is_baking
 from .weights import (
     DRY_KINDS, TABLE, WET_KINDS, each_grams, mass_to_g, unit_key, volume_to_ml,
 )
@@ -480,7 +481,9 @@ def ingredient_terms(names: list[str]) -> set[str]:
                 continue
             terms.add(t)
         # "beef chuck" -> "beef", "garlic cloves" -> "garlic"
-        if len(toks) >= 2 and toks[-1] not in NOT_A_HEAD_FOR:
+        # (but "beef stock cubes" aren't "beef")
+        what = toks[-2] if len(toks) > 2 and toks[-1] in {"cube", "cubes", "granules"} else toks[-1]
+        if len(toks) >= 2 and what not in NOT_A_HEAD_FOR:
             for j in range(len(toks) - 1):
                 if toks[j] in HEAD_NOUNS or TABLE.lookup(toks[j]) and toks[j] in _TABLE_TERMS:
                     terms.add(toks[j])
@@ -660,6 +663,54 @@ def annotate_steps(steps: list[str], ings: list[Ingredient], section_titles=None
     return out
 
 
+REMAINING = re.compile(
+    r"\b(?:(?:all (?:of )?)?(?:the )?(?:remaining|other) ingredients|(?:the )?rest of the ingredients"
+    r"|all (?:of )?(?:the )?ingredients)\b", re.I)
+SERVING_SECTION = re.compile(r"\b(serv\w*|garnish\w*|topping\w*)\b", re.I)
+
+
+def assign_remaining(steps, ings, segments, section_titles) -> None:
+    """Give ingredients no step names to the step that says "add the remaining ingredients"."""
+    found = next(((n, m) for n, step in enumerate(steps) if (m := REMAINING.search(step))), None)
+    if not found:
+        return
+    n, m = found
+    main = {i.section for i in ings if not SERVING_SECTION.search(section_titles[i.section] or "")}
+    earlier = [i for i in ings if i.first_use and i.first_use[0] <= n and i.section in main]
+    if earlier and len(main) > 1:
+        main = {max(earlier, key=lambda i: i.first_use).section}
+
+    def only_topped_up(ing) -> bool:  # "add more salt" later on means it already went in
+        if ing.first_use[0] <= n:
+            return False
+        sentence = SENT_SPLIT.split(steps[ing.first_use[0]])[ing.first_use[1]]
+        return any(re.search(rf"\bmore {re.escape(t)}\b", sentence, re.I) for t in ingredient_terms(ing.names))
+
+    rest = [i for i in ings if i.section in main and (i.first_use is None or only_topped_up(i))]
+    if not rest:
+        return
+    ids = {i.id for i in rest}
+    for segs in segments[n:]:
+        for seg in segs:
+            if "chips" in seg:
+                seg["chips"] = [c for c in seg["chips"] if c["ing"] not in ids]
+    sent = len(SENT_SPLIT.split(steps[n][:m.start()] + "x")) - 1
+    for i in rest:
+        i.first_use = (n, sent)
+
+    # split the phrase into its own segment so the card can list what it covers
+    pos = 0
+    for k, seg in enumerate(segments[n]):
+        a, b = m.start() - pos, m.end() - pos
+        text = seg["text"]
+        if 0 <= a and b <= len(text) and "chips" not in seg and "group_ref" not in seg:
+            segments[n][k:k + 1] = [x for x in (
+                {"text": text[:a]}, {"text": text[a:b], "group_ref": "remaining", "ids": ids},
+                {"text": text[b:]}) if x["text"]]
+            break
+        pos += len(text)
+
+
 # ---------------------------------------------------------------- grouping
 
 def classify(items: list[Ingredient]) -> str:
@@ -679,14 +730,24 @@ def classify(items: list[Ingredient]) -> str:
     return "mixed"
 
 
-def snippet(text: str, words: int = 7) -> str:
-    first = SENT_SPLIT.split(text)[0]
-    ws = first.split()
-    s = " ".join(ws[:words])
-    return s.rstrip(",;:.") + ("…" if len(ws) > words else "")
+def finish_label(ing: Ingredient, steps: list[str]) -> str | None:
+    """"Topping" or "To serve" if a late step scatters it on or serves it alongside."""
+    step, sent = ing.first_use
+    if step < len(steps) * 0.6:
+        return None
+    sentence = SENT_SPLIT.split(steps[step])[sent]
+    for term in sorted(ingredient_terms(ing.names), key=len, reverse=True):
+        m = re.search(rf"(?<![\w-]){re.escape(term)}(?![\w-])", sentence, re.I)
+        if m:
+            return finishing(sentence[:m.start()])
+    return None
 
 
-def group_section(items: list[Ingredient], steps: list[str]) -> list[dict]:
+def used_in(first: int, last: int) -> str:
+    return f"Used in step {first}" if first == last else f"Used in steps {first}–{last}"
+
+
+def group_section(items: list[Ingredient], steps: list[str], baking: bool) -> list[dict]:
     by_step: dict[int, dict[int, list[Ingredient]]] = {}
     unused = []
     for ing in items:
@@ -699,6 +760,14 @@ def group_section(items: list[Ingredient], steps: list[str]) -> list[dict]:
     groups = []
     for s in sorted(by_step):
         sents = by_step[s]
+        finish: dict[str, list[Ingredient]] = {}
+        for k in list(sents):
+            for ing in list(sents[k]):
+                if label := finish_label(ing, steps):
+                    finish.setdefault(label, []).append(ing)
+                    sents[k].remove(ing)
+            if not sents[k]:
+                del sents[k]
         clusters = [(k, sents[k], classify(sents[k])) for k in sorted(sents)]
         kinds = {c[2] for c in clusters}
         if len(clusters) > 1 and {"dry", "wet"} <= kinds:
@@ -711,25 +780,19 @@ def group_section(items: list[Ingredient], steps: list[str]) -> list[dict]:
             parts = merged
         else:
             allits = [i for _, its, _ in clusters for i in its]
-            parts = [[clusters[0][0], allits, classify(allits)]]
-        for k, its, kind in parts:
-            sentence = SENT_SPLIT.split(steps[s])[min(k, len(SENT_SPLIT.split(steps[s])) - 1)]
-            groups.append({
-                "kind": kind,
-                "step": s + 1,
-                "items": its,
-                "label": {"dry": "Dry", "wet": "Wet"}.get(kind, f"Step {s + 1}"),
-                "caption": f"Used in step {s + 1}" if kind in ("dry", "wet") else snippet(sentence),
-            })
-
-    # disambiguate repeated Dry/Wet labels
-    seen: dict[str, int] = {}
-    for g in groups:
-        seen[g["label"]] = seen.get(g["label"], 0) + 1
-    for g in groups:
-        if g["kind"] in ("dry", "wet") and seen[g["label"]] > 1:
-            g["label"] = f'{g["label"]}, step {g["step"]}'
-            g["caption"] = snippet(SENT_SPLIT.split(steps[g["step"] - 1])[0])
+            parts = [[clusters[0][0], allits, classify(allits)]] if allits else []
+        named = [(its, kind, {"dry": "Dry", "wet": "Wet"}[kind] if baking and kind != "mixed"
+                  else group_label([i.name for i in its])) for _k, its, kind in parts if its]
+        named += [(its, "mixed", label) for label, its in finish.items()]
+        for its, kind, label in named:
+            prev = groups[-1] if groups else None
+            if prev and prev["label"] == label and "mixed" in (kind, prev["kind"]):
+                prev["items"] += its
+                prev["last"] = s + 1
+                prev["caption"] = used_in(prev["step"], s + 1)
+            else:
+                groups.append({"kind": kind, "step": s + 1, "last": s + 1, "items": its,
+                               "label": label, "caption": used_in(s + 1, s + 1)})
 
     if unused:
         if groups:
@@ -749,12 +812,16 @@ def build_card(raw: RawRecipe) -> dict:
     for sec_idx, (_purpose, lines) in enumerate(raw.groups):
         for line in lines:
             line = re.sub(r"\s+", " ", line).strip()
+            line = re.sub(r"\(\s*,\s*", "(", line)  # some sites write "garlic (, minced)"
             if line:
                 ings.append(build_ingredient(len(ings), line, sec_idx))
 
     ings = [add_missing_unit(i, raw.steps) for i in ings]
 
-    step_segments = annotate_steps(raw.steps, ings, [g[0] for g in raw.groups])
+    titles = [g[0] for g in raw.groups]
+    step_segments = annotate_steps(raw.steps, ings, titles)
+    assign_remaining(raw.steps, ings, step_segments, titles)
+    baking = is_baking([i.name for i in ings], raw.steps)
 
     sections = []
     color = 0
@@ -763,7 +830,7 @@ def build_card(raw: RawRecipe) -> dict:
         items = [i for i in ings if i.section == sec_idx]
         if not items:
             continue
-        groups = group_section(items, raw.steps)
+        groups = group_section(items, raw.steps, baking)
         if purpose and (len(items) < 5 or len(groups) < 2):
             groups = [{"kind": classify(items), "step": None, "items": sorted(
                 items, key=lambda i: (i.first_use or (999, 0), i.id)),
@@ -779,7 +846,11 @@ def build_card(raw: RawRecipe) -> dict:
     # fill "dry ingredients"/"wet ingredients" references in steps
     for segs in step_segments:
         for seg in segs:
-            if "group_ref" in seg:
+            if seg.get("group_ref") == "remaining":
+                rest = [i for i in ings if i.id in seg["ids"]]
+                seg["ref_color"] = rest[0].color
+                seg["ref_list"] = ", ".join(f"{i.name} {i.amount_label}".strip() for i in rest)
+            elif "group_ref" in seg:
                 g = next((g for g in all_groups if g["kind"] == seg["group_ref"]), None)
                 if g:
                     seg["ref_color"] = g["color"]

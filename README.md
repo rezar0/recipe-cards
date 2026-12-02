@@ -4,7 +4,7 @@ Paste a recipe link or recipe text. Get back a clean card that:
 
 - shows **weights in grams** where weight makes sense (flour, sugar, butter, liquids...), with the original cup/spoon amount in grey beside it
 - puts the **amount next to every ingredient inside the steps** ("Whisk the flour **270 g**, baking soda **6 g**...")
-- **groups ingredients by where they're used**, each group labeled on a strip of masking tape: *Dry*, *Wet*, or *Step 3* with the step's first words under it. Each group has its own marker color, and amounts in the steps use the same color.
+- **groups ingredients by where they're used**, each group labeled on a strip of masking tape: *Dry* and *Wet* for baking, otherwise what's in it (*Meat*, *Spices*, *Sauce*, *Topping*...), with the step it's used in underneath. Each group has its own marker color, and amounts in the steps use the same color.
 
 No AI or outside APIs. Recipe pages are read from the structured recipe data most sites embed for Google ([recipe-scrapers](https://github.com/hhursev/recipe-scrapers)). Ingredient lines are parsed by a small local model ([ingredient-parser-nlp](https://github.com/strangetom/ingredient-parser)).
 
@@ -52,7 +52,7 @@ Everything lives in `app/data/weights.json`:
 - `match`: names to recognize. The longest matching phrase wins, so "brown sugar" beats "sugar".
 - `g_per_cup`: grams in one US cup. Spoons and ml are worked out from this.
 - `each`: grams per counted item, e.g. `{"": 50}` for an egg or `{"clove": 5}` for garlic. These show as "≈" estimates.
-- `kind`: `dry`, `wet`, `fat` or `egg` drive the Dry/Wet group labels. `sugar` is neutral. Anything else (produce, cheese, mixin...) keeps a group labeled by step.
+- `kind`: `dry`, `wet`, `fat` or `egg` drive the Dry/Wet group labels in baking recipes. `sugar` is neutral. Other group names come from the word lists in `app/labels.py`.
 - `prefer_volume: true` keeps spoons as the main measure (used for vanilla, fish sauce...).
 
 Anything under 5 g also stays in spoons, with grams shown in grey.
@@ -68,6 +68,7 @@ Anything under 5 g also stays in spoons, with grams shown in grey.
 | Same ingredient twice (butter in cake *and* frosting) | Picks the one from the section the step is about ("For the frosting, beat the butter...") |
 | "Stir in the dry ingredients" | Chip lists what's in the dry group |
 | "the butter mixture" | Not annotated (it's a mixture, not the ingredient) |
+| "Add the remaining ingredients" | Everything not used yet goes in that step, with amounts listed |
 | Ingredient never mentioned in the steps | Goes in an "Extras" group |
 
 ## Known limits
@@ -84,6 +85,7 @@ app/
   main.py            web routes
   pipeline.py        scrape -> parse -> convert -> match steps -> group
   weights.py         weight lookup
+  labels.py          names for ingredient groups
   data/weights.json  the weight table (edit me)
   templates/         page HTML
   static/            CSS + JS (check-off, keep-screen-on, recent recipes) and fonts

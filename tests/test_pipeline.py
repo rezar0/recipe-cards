@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.labels import group_label
-from app.main import app
+from app.main import app, keep_units
 from app.pipeline import build_card, build_ingredient, recipe_from_html, recipe_from_text
 
 SAMPLES = Path(__file__).parent / "samples"
@@ -162,3 +162,23 @@ def test_stock_cubes_are_not_the_meat():
         "Instructions\nBrown the beef with the garlic.\nCrumble in the bouillon cubes."))
     assert "beef[500 g]" in step_text(c, 1) and "[2]" not in step_text(c, 1)
     assert "(," not in "".join(f"{i.prep} {i.comment}" for i in c["ing"].values())
+
+
+@pytest.mark.parametrize("line, primary, secondary, comment", [
+    ("3 (medium/large) very ripe bananas, mashed (1 1/2 cups)", "3", "1½ cups, ≈ 354 g", "medium/large"),
+    ("2 large eggs", "2 large", "≈ 100 g", None),
+    ("2 to 3 medium carrots (about 1 cup), chopped", "128 g", "2–3 medium (1 cup)", None),
+    ("1 (2-inch) piece fresh ginger", "1 piece", None, "2 inch"),
+    ("3 heaping tablespoons sour cream", "3 heaping tbsp", None, None),
+    ("2 (15-ounce) cans black beans", "850 g", "2 cans (15 oz)", None),
+])
+def test_amount_column_stays_short(line, primary, secondary, comment):
+    i = build_ingredient(0, line, 0)
+    assert (i.primary, i.secondary, i.comment) == (primary, secondary, comment)
+
+
+def test_numbers_stay_with_their_units():
+    assert keep_units("1½ cups (3 sticks)") == "1½\u00a0cups (3\u00a0sticks)"
+    assert keep_units("2 tbsp + 1 tsp") == "2\u00a0tbsp + 1\u00a0tsp"
+    assert keep_units("10–12 large cloves") == "10–\u206012 large cloves"
+    assert keep_units(None) == ""

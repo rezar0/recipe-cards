@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Request
@@ -25,7 +26,14 @@ def fmt_minutes(m):
     return f"{h} hr" if h else f"{mm} min"
 
 
+def keep_units(text):
+    """Keep "3 sticks" and "10–12" on one line, so long amounts wrap in sensible places."""
+    text = re.sub(r"(?<!–\d\d)(?<=[\d½⅓⅔¼¾⅛⅜⅝⅞≈]) (?=[\w(])", "\u00a0", text or "")
+    return text.replace("–", "–\u2060")  # word joiner: no break after the dash
+
+
 templates.env.filters["minutes"] = fmt_minutes
+templates.env.filters["keep_units"] = keep_units
 
 
 @app.get("/", response_class=HTMLResponse)

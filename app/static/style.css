@@ -166,10 +166,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
   width: 16px; height: 16px; border: 1.5px solid var(--ink); border-radius: 2px;
   align-self: center; position: relative;
 }
-.amt { font-weight: 700; text-align: right; line-height: 1.25; white-space: nowrap; }
-.nm { line-height: 1.3; }
+.amt { font-weight: 700; text-align: right; line-height: 1.25; min-width: 0; overflow-wrap: break-word; }
+.nm { line-height: 1.3; min-width: 0; overflow-wrap: break-word; }
 .prep { color: var(--grey); }
-.orig { font-size: 14px; color: var(--grey); text-align: right; white-space: nowrap; }
+.orig { font-size: 14px; line-height: 1.3; color: var(--grey); text-align: right; max-width: 110px; }
 .row.done .amt, .row.done .nm { color: var(--grey); text-decoration: line-through; text-decoration-color: rgba(0,0,0,.45); }
 .row.done .box::after, .step.done .n::after {
   content: "✓"; position: absolute; font-family: var(--marker); color: var(--m, var(--m2));

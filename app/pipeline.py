@@ -237,7 +237,8 @@ def fmt_amount(a) -> str:
         ref = qmax or q or 1
         utxt = one if ref <= 1 else many
     else:
-        utxt = str(a.unit or "")
+        utxt = re.sub(r"\btablespoons?\b", "tbsp", str(a.unit or ""))  # "heaping tablespoons"
+        utxt = re.sub(r"\bteaspoons?\b", "tsp", utxt)
     return f"{qtxt} {utxt}".strip()
 
 
@@ -399,15 +400,24 @@ def build_ingredient(idx: int, line: str, section: int) -> Ingredient:
                 src = "count"
 
     # original measure (minus any gram amounts the site already gave)
-    parts = []
+    parts, counted = [], 0  # counted: which part a size like "large" describes
     for a in amounts:
         if not hasattr(a, "amounts") and unit_key(a.unit) in ("gram", "kilogram"):
             continue
         t = fmt_amount(a)
-        parts.append(f"({t})" if (parts or getattr(a, "SINGULAR", False)) else t)
-    orig = pack or " ".join(parts)
-    if size and src != "mass":
-        orig = f"{orig} {size}".strip()
+        if not hasattr(a, "amounts") and not unit_key(a.unit):
+            counted = len(parts)
+        parts.append(t)
+    size = size.strip("() ") if size else None
+    if size and src != "mass" and parts:
+        if len(f"{parts[counted]} {size}") <= 13:
+            parts[counted] += f" {size}"
+        else:  # too long for the amount column, so it goes after the name
+            ing.comment = f"{size}, {ing.comment}" if ing.comment else size
+    if pack:
+        parts = [pack]
+    main, others = (parts[0], parts[1:]) if parts else ("", [])
+    orig = " ".join([main] + [f"({t})" for t in others]).strip()
 
     ing.grams, ing.grams_max, ing.source = grams, gmax, src
     if entry and entry.note and src == "volume":
@@ -422,9 +432,10 @@ def build_ingredient(idx: int, line: str, section: int) -> Ingredient:
         else:
             ing.primary, ing.secondary = orig, fmt_g_range(grams, gmax)
     elif src == "count":
-        ing.primary, ing.secondary = orig, "≈ " + fmt_g_range(grams, gmax)
+        ing.primary = main
+        ing.secondary = ", ".join(others + ["≈ " + fmt_g_range(grams, gmax)])
     else:
-        ing.primary = orig
+        ing.primary, ing.secondary = main, ", ".join(others) or None
     return ing
 
 

@@ -36,9 +36,9 @@
           {% for i in g["items"] %}
             <li class="row" data-check title="{{ i.line }}" tabindex="0" role="checkbox" aria-checked="false">
               <span class="box" aria-hidden="true"></span>
-              <span class="amt{% if not i.primary %} none{% endif %}">{{ i.primary }}</span>
+              <span class="amt{% if not i.primary %} none{% endif %}">{{ i.primary|keep_units }}</span>
               <span class="nm">{{ i.name }}{% if i.prep or i.comment %}<span class="prep">{% if i.prep %}, {{ i.prep }}{% endif %}{% if i.comment %}, {{ i.comment }}{% endif %}</span>{% endif %}</span>
-              <span class="orig">{{ i.secondary or "" }}</span>
+              <span class="orig">{{ i.secondary|keep_units }}</span>
             </li>
           {% endfor %}
           </ul>

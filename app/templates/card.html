@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}{{ c.title }}{% endblock %}
+{% block body %}
+<nav class="bar">
+  <a href="/">New recipe</a>
+  <span class="bar-right">
+    <button type="button" data-wake aria-pressed="false" hidden>Keep screen on</button>
+    <button type="button" onclick="window.print()">Print</button>
+  </span>
+</nav>
+
+<article class="sheet" data-card data-title="{{ c.title }}" data-url="{{ c.url or '' }}">
+  <header class="head">
+    <h1>{{ c.title }}</h1>
+    {% if c.yields or c.total_time or c.url %}
+    <dl class="facts">
+      {% if c.yields %}<div><dt>Makes</dt><dd>{{ c.yields }}</dd></div>{% endif %}
+      {% if c.total_time %}<div><dt>Time</dt><dd>{{ c.total_time|minutes }}</dd></div>{% endif %}
+      {% if c.url %}<div><dt>From</dt><dd><a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.host }}</a></dd></div>{% endif %}
+    </dl>
+    {% endif %}
+  </header>
+
+  <div class="cols">
+    <section class="ings" aria-label="Ingredients">
+      <h2>Ingredients</h2>
+      {% for s in c.sections %}
+        {% if s.title %}<h3 class="sec">{{ s.title }}</h3>{% endif %}
+        {% for g in s.groups %}
+        <div class="grp m{{ g.color }}">
+          {% if g.label %}
+          <p class="tape">{{ g.label }}</p>
+          {% if g.caption %}<p class="cap">{{ g.caption }}</p>{% endif %}
+          {% endif %}
+          <ul>
+          {% for i in g["items"] %}
+            <li class="row" data-check title="{{ i.line }}" tabindex="0" role="checkbox" aria-checked="false">
+              <span class="box" aria-hidden="true"></span>
+              <span class="amt{% if not i.primary %} none{% endif %}">{{ i.primary }}</span>
+              <span class="nm">{{ i.name }}{% if i.prep or i.comment %}<span class="prep">{% if i.prep %}, {{ i.prep }}{% endif %}{% if i.comment %}, {{ i.comment }}{% endif %}</span>{% endif %}</span>
+              <span class="orig">{{ i.secondary or "" }}</span>
+            </li>
+          {% endfor %}
+          </ul>
+        </div>
+        {% endfor %}
+      {% endfor %}
+    </section>
+
+    <section class="steps" aria-label="Steps">
+      <h2>Method</h2>
+      <ol>
+      {% for segs in c.steps %}
+        <li class="step" data-check tabindex="0" role="checkbox" aria-checked="false">
+          <span class="n" aria-hidden="true">{{ loop.index }}</span>
+          <p>{% for sg in segs -%}
+            {%- if sg.chips is defined -%}
+              <span class="ing m{{ c.ing[sg.ing].color }}">{{ sg.text }}</span>{% for ch in sg.chips %} <span class="qty m{{ c.ing[ch.ing].color }}">{{ ch.amt }}</span>{% endfor %}
+            {%- elif sg.group_ref is defined and sg.ref_list is defined -%}
+              <span class="ing m{{ sg.ref_color }}">{{ sg.text }}</span> <span class="qty ref m{{ sg.ref_color }}">({{ sg.ref_list }})</span>
+            {%- else -%}{{ sg.text }}{%- endif -%}
+          {%- endfor %}</p>
+        </li>
+      {% endfor %}
+      </ol>
+      {% if not c.steps %}<p class="empty">This recipe didn't include any steps.</p>{% endif %}
+    </section>
+  </div>
+
+  {% if c.converted or c.notes %}
+  <footer class="foot">
+    {% if c.converted %}<p>Cups and spoons were converted to grams using standard ingredient weights. The original amount is in grey. Amounts marked ≈ are estimates for whole items.</p>{% endif %}
+    {% for n in c.notes %}<p>{{ n }}</p>{% endfor %}
+  </footer>
+  {% endif %}
+</article>
+{% endblock %}

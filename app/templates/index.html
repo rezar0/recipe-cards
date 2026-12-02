@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="home">
+  <h1>Recipe cards</h1>
+  <p class="lede">Paste a link or the recipe text. You'll get it back in grams, with amounts written into every step and the ingredients sorted the way you'll prep them.</p>
+
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" class="tab" data-tab="url" aria-selected="{{ 'false' if tab == 'paste' else 'true' }}">Link</button>
+    <button type="button" role="tab" class="tab" data-tab="paste" aria-selected="{{ 'true' if tab == 'paste' else 'false' }}">Paste text</button>
+  </div>
+
+  <form class="panel {% if tab == 'paste' %}hidden{% endif %}" data-panel="url" action="/card" method="get">
+    <label for="url">Recipe link</label>
+    <div class="inline">
+      <input id="url" name="url" type="url" inputmode="url" placeholder="https://" value="{{ url }}" required autofocus>
+      <button type="submit">Make card</button>
+    </div>
+  </form>
+
+  <form class="panel {% if tab != 'paste' %}hidden{% endif %}" data-panel="paste" action="/card" method="post">
+    <label for="text">Recipe text</label>
+    <textarea id="text" name="text" rows="14" placeholder="Title&#10;&#10;Ingredients&#10;2 cups flour&#10;&#10;Instructions&#10;1. Whisk the flour">{{ text }}</textarea>
+    <p class="hint">Put a line saying <b>Ingredients</b> above the list and <b>Instructions</b> above the steps. A line like <b>For the sauce:</b> starts a new section.</p>
+    <button type="submit">Make card</button>
+  </form>
+
+  <section class="recent" data-recent hidden>
+    <h2>Recent</h2>
+    <ul></ul>
+  </section>
+</main>
+{% endblock %}

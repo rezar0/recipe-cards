@@ -1,0 +1,85 @@
+# Recipe Cards
+
+Paste a recipe link or recipe text. Get back a clean card that:
+
+- shows **weights in grams** where weight makes sense (flour, sugar, butter, liquids...), with the original cup/spoon amount in grey beside it
+- puts the **amount next to every ingredient inside the steps** ("Whisk the flour **270 g**, baking soda **6 g**...")
+- **groups ingredients by where they're used**, each group labeled on a strip of masking tape: *Dry*, *Wet*, or *Step 3* with the step's first words under it. Each group has its own marker color, and amounts in the steps use the same color.
+
+No AI or outside APIs. Recipe pages are read from the structured recipe data most sites embed for Google ([recipe-scrapers](https://github.com/hhursev/recipe-scrapers)). Ingredient lines are parsed by a small local model ([ingredient-parser-nlp](https://github.com/strangetom/ingredient-parser)).
+
+## Run it on your computer (Windows)
+
+Needs Python 3.11+.
+
+```powershell
+cd C:\dev\recipes
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python -m nltk.downloader averaged_perceptron_tagger_eng
+uvicorn app.main:app --reload
+```
+
+Open http://localhost:8000.
+
+Run the tests with `pip install pytest` then `python -m pytest -q`.
+
+## Deploy to Railway
+
+The `Dockerfile` and `railway.json` are already set up.
+
+1. Push this folder to a GitHub repo.
+2. In Railway: **New Project → Deploy from GitHub repo** → pick the repo. It builds from the Dockerfile.
+3. In the service's **Settings → Networking**, click **Generate Domain**.
+
+Or with the Railway CLI from this folder: `railway init` then `railway up`.
+
+## Changing ingredient weights
+
+Everything lives in `app/data/weights.json`:
+
+```json
+{"match": ["brown sugar", "light brown sugar"], "g_per_cup": 213, "kind": "sugar"}
+```
+
+- `match`: names to recognize. The longest matching phrase wins, so "brown sugar" beats "sugar".
+- `g_per_cup`: grams in one US cup. Spoons and ml are worked out from this.
+- `each`: grams per counted item, e.g. `{"": 50}` for an egg or `{"clove": 5}` for garlic. These show as "≈" estimates.
+- `kind`: `dry`, `wet`, `fat` or `egg` drive the Dry/Wet group labels. `sugar` is neutral. Anything else (produce, cheese, mixin...) keeps a group labeled by step.
+- `prefer_volume: true` keeps spoons as the main measure (used for vanilla, fish sauce...).
+
+Anything under 5 g also stays in spoons, with grams shown in grey.
+
+## How it decides things
+
+| Problem | What it does |
+|---|---|
+| Site gives grams already ("1½ cups (190 g)") | Uses the site's grams |
+| "1 cup (2 sticks) butter" | 227 g, original shown as "1 cup (2 sticks)" |
+| "2 (14.5 oz) cans tomatoes" | 822 g |
+| "Heat half the oil..." / "the remaining oil" | Chip shows half the weight / "the rest" |
+| Same ingredient twice (butter in cake *and* frosting) | Picks the one from the section the step is about ("For the frosting, beat the butter...") |
+| "Stir in the dry ingredients" | Chip lists what's in the dry group |
+| "the butter mixture" | Not annotated (it's a mixture, not the ingredient) |
+| Ingredient never mentioned in the steps | Goes in an "Extras" group |
+
+## Known limits
+
+- Some big sites block requests from cloud servers. If a link fails, copy the recipe text and use **Paste**.
+- Pasted text works best with lines saying **Ingredients** and **Instructions**. Lines like **For the sauce:** become sections.
+- Weights for chopped vegetables and whole items are estimates.
+- Kosher salt assumes Diamond Crystal (Morton is ~1.7× heavier per spoon). The card notes this when it applies.
+
+## Project layout
+
+```
+app/
+  main.py            web routes
+  pipeline.py        scrape -> parse -> convert -> match steps -> group
+  weights.py         weight lookup
+  data/weights.json  the weight table (edit me)
+  templates/         page HTML
+  static/            CSS + JS (check-off, keep-screen-on, recent recipes) and fonts
+tests/               sample recipes + tests
+```

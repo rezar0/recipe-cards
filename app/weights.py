@@ -35,8 +35,6 @@ MASS_G = {
     "pound": 453.592,
 }
 
-DRY_KINDS = {"dry"}
-WET_KINDS = {"wet", "fat", "egg"}
 
 
 @dataclass

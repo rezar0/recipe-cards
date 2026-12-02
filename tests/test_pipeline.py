@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.labels import group_label
+from app.labels import bucket, is_baking
 from app.main import app, keep_units
 from app.pipeline import build_card, build_ingredient, recipe_from_html, recipe_from_text
 
@@ -123,25 +123,53 @@ def test_bookmark_import_rejects_bad_input():
     assert send_page("<html><body>No recipe here</body></html>").status_code == 422
 
 
-@pytest.mark.parametrize("names, label", [
-    (["beef chuck", "kosher salt", "black pepper", "flour"], "Meat"),
-    (["beef broth", "bay leaves"], "Liquids"),                      # not meat
-    (["chopped tomatoes", "chicken breasts"], "Meat & sauce"),
-    (["paprika", "ground cumin"], "Spices"),
-    (["red pepper", "garlic"], "Vegetables"),
-    (["olive oil"], "Oil"),
-    (["flour"], "Flour"),
-    (["gochugaru"], "Gochugaru"),                                   # unknown: use its name
+@pytest.mark.parametrize("name, baking, group", [
+    ("beef chuck", False, "Main"),
+    ("beef broth", False, "Sauce & liquids"),
+    ("yellow onion", False, "Main"),
+    ("red peppers", False, "Main"),
+    ("turmeric powder", False, "Seasoning"),
+    ("black pepper", False, "Seasoning"),
+    ("pepper", False, "Seasoning"),
+    ("egg noodles", False, "Main"),
+    ("coconut oil", True, "Wet"),
+    ("peanut butter", True, "Wet"),
+    ("cream of tartar", True, "Dry"),
+    ("almond flour", True, "Dry"),
+    ("milk chocolate chips", True, "Add-ins"),
+    ("blueberries", True, "Add-ins"),
 ])
-def test_group_labels(names, label):
-    assert group_label(names) == label
+def test_ingredient_groups(name, baking, group):
+    assert bucket(name, "other", name, baking) == group
 
 
-def test_groups_are_never_named_by_step():
-    for name in ("cookies.txt", "stew.html", "cake.txt"):
-        assert not [x for x in labels(card(name)) if x and "step" in x.lower()]
-    assert labels(card("stew.html"))[0] == "Meat"
-    assert labels(card("cookies.txt"))[-1] == "Topping"
+def test_brownies_count_as_baking():
+    assert is_baking(["dark chocolate", "butter", "plain flour", "cocoa powder", "eggs", "caster sugar"], [])
+    assert not is_baking(["onion", "butter", "flour", "sugar", "chopped tomatoes"], [])
+    assert not is_baking(["chicken thighs", "flour", "baking powder"], [])
+
+
+def test_mashed_banana_is_wet():
+    assert bucket("bananas", "produce", "3 bananas, mashed", True) == "Wet"
+    assert bucket("bananas", "produce", "2 bananas, sliced", True) == "Add-ins"
+
+
+def test_sample_groups():
+    assert labels(card("cookies.txt")) == ["Dry", "Wet", "Add-ins", "To finish"]
+    assert labels(card("stew.html")) == ["Main", "Seasoning", "Sauce & liquids", "To finish"]
+    assert labels(card("cake.txt")) == ["Dry", "Wet", None]          # the frosting is short, so it stays whole
+
+
+def test_dry_ingredients_reference_leaves_out_creamed_sugar():
+    c = card("cookies.txt")
+    ref = next(sg for sg in c["steps"][3] if sg.get("group_ref") == "dry")
+    assert ref["ref_list"] == "all-purpose flour, baking soda, kosher salt"
+
+
+def test_short_lists_are_not_split():
+    c = build_card(recipe_from_text(
+        "Dressing\nIngredients\n3 tbsp olive oil\n1 tbsp vinegar\n1 tsp salt\nInstructions\nWhisk everything."))
+    assert labels(c) == [None]
 
 
 def test_remaining_ingredients_go_in_that_step():
@@ -149,7 +177,6 @@ def test_remaining_ingredients_go_in_that_step():
         "Sauce\nIngredients\n1 tbsp olive oil\n1 onion\n800 g crushed tomatoes\n2 tbsp tomato paste\n1 tsp salt\n"
         "Instructions\nHeat the oil and cook the onion.\nAdd the remaining ingredients. Simmer for 1 hour.\n"
         "Taste and add more salt if needed."))
-    assert labels(c) == ["Aromatics", "Sauce"]                      # nothing left over in Extras
     assert find(c, "salt").first_use[0] == 1
     ref = next(sg for sg in c["steps"][1] if "group_ref" in sg)
     assert "crushed tomatoes 800 g" in ref["ref_list"] and "salt 6 g" in ref["ref_list"]

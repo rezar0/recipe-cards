@@ -22,20 +22,48 @@ document.querySelectorAll("[data-check]").forEach((el) => {
   });
 });
 
-// Keep the screen awake while cooking
+// Keep the screen awake while cooking. Browsers drop the lock whenever the page is
+// hidden, so take it again on return. The choice is remembered for the next card.
 const wakeBtn = document.querySelector("[data-wake]");
 if (wakeBtn && "wakeLock" in navigator) {
-  wakeBtn.hidden = false;
+  const WAKE_KEY = "recipe-cards-awake";
+  let wanted = false;
   let lock = null;
-  const set = (on) => wakeBtn.setAttribute("aria-pressed", String(on));
-  wakeBtn.addEventListener("click", async () => {
+  try { wanted = localStorage.getItem(WAKE_KEY) === "1"; } catch {}
+  const show = (on) => wakeBtn.setAttribute("aria-checked", String(on));
+
+  const update = async () => {
+    if (!wanted) {
+      show(false);
+      const old = lock;
+      lock = null;
+      if (old) await old.release();
+      return;
+    }
+    if (document.visibilityState !== "visible" || (lock && !lock.released)) return;
     try {
-      if (lock) { await lock.release(); lock = null; set(false); return; }
-      lock = await navigator.wakeLock.request("screen");
-      set(true);
-      lock.addEventListener("release", () => { lock = null; set(false); });
-    } catch (err) { set(false); }
+      const got = await navigator.wakeLock.request("screen");
+      if (!wanted || (lock && !lock.released)) { await got.release(); return; }
+      lock = got;
+      show(true);
+      // dropped while the page is still showing, e.g. battery saver
+      got.addEventListener("release", () => {
+        if (lock === got && document.visibilityState === "visible") show(false);
+      });
+    } catch {
+      if (document.visibilityState === "visible") show(false);
+    }
+  };
+
+  wakeBtn.hidden = false;
+  wakeBtn.addEventListener("click", () => {
+    wanted = wakeBtn.getAttribute("aria-checked") !== "true";
+    show(wanted); // update() turns it back off if the browser refuses
+    try { localStorage.setItem(WAKE_KEY, wanted ? "1" : "0"); } catch {}
+    update();
   });
+  document.addEventListener("visibilitychange", update);
+  update();
 }
 
 // "Make card" bookmark. This function runs on the recipe site, not here: it posts the

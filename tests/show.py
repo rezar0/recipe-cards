@@ -8,7 +8,7 @@ print("#", c["title"], "|", c["yields"], "|", c["total_time"])
 for s in c["sections"]:
     print("SECTION:", s["title"])
     for g in s["groups"]:
-        print("  ==", g["label"], "|", g["caption"], "| color", g["color"])
+        print("  ==", g["label"], "| color", g["color"])
         for i in g["items"]:
             print("      ", f"{i.primary:>14}", "|", i.name, "|", i.prep or "", i.comment or "", "|", i.secondary or "")
 for n, segs in enumerate(c["steps"], 1):

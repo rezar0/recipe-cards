@@ -15,9 +15,9 @@ from urllib.parse import urlparse
 import httpx
 from ingredient_parser import parse_ingredient
 
-from .labels import finishing, group_label, is_baking
+from .labels import DRY, FINISH, ORDER, WET, bucket, is_baking, is_finishing
 from .weights import (
-    DRY_KINDS, TABLE, WET_KINDS, each_grams, mass_to_g, unit_key, volume_to_ml,
+    TABLE, each_grams, mass_to_g, unit_key, volume_to_ml,
 )
 
 # ---------------------------------------------------------------- raw input
@@ -274,7 +274,7 @@ class Ingredient:
     note: str | None = None
     first_use: tuple[int, int] | None = None
     color: int = 0
-    group: int = -1
+    group: str = ""  # Dry, Wet, Main... (see labels.py)
 
     @property
     def amount_label(self) -> str:
@@ -724,95 +724,38 @@ def assign_remaining(steps, ings, segments, section_titles) -> None:
 
 # ---------------------------------------------------------------- grouping
 
-def classify(items: list[Ingredient]) -> str:
-    d = sum(1 for i in items if i.kind in DRY_KINDS)
-    w = sum(1 for i in items if i.kind in WET_KINDS)
-    solid = sum(1 for i in items if i.kind not in DRY_KINDS | WET_KINDS | {"sugar"})
-    if solid:
-        return "mixed"
-    if d >= 2 and w == 0:
-        return "dry"
-    if w >= 2 and d == 0:
-        return "wet"
-    if d + w >= 3 and d / (d + w) >= 0.75:
-        return "dry"
-    if d + w >= 3 and w / (d + w) >= 0.75:
-        return "wet"
-    return "mixed"
-
-
-def finish_label(ing: Ingredient, steps: list[str]) -> str | None:
-    """"Topping" or "To serve" if a late step scatters it on or serves it alongside."""
-    step, sent = ing.first_use
-    if step < len(steps) * 0.6:
-        return None
-    sentence = SENT_SPLIT.split(steps[step])[sent]
+def finishes(ing: Ingredient, steps: list[str]) -> bool:
+    """Is it first used late on, scattered over the top or served alongside?"""
+    if ing.first_use is None or ing.first_use[0] < len(steps) * 0.6:
+        return False
+    sentence = SENT_SPLIT.split(steps[ing.first_use[0]])[ing.first_use[1]]
     for term in sorted(ingredient_terms(ing.names), key=len, reverse=True):
         m = re.search(rf"(?<![\w-]){re.escape(term)}(?![\w-])", sentence, re.I)
         if m:
-            return finishing(sentence[:m.start()])
-    return None
+            return is_finishing(sentence[:m.start()])
+    return False
 
 
-def used_in(first: int, last: int) -> str:
-    return f"Used in step {first}" if first == last else f"Used in steps {first}–{last}"
+def group_section(items: list[Ingredient], steps: list[str], baking: bool, titled: bool) -> list[dict]:
+    for i in items:
+        i.group = FINISH if finishes(i, steps) else bucket(i.name, i.kind, i.line, baking)
 
+    # sugar creamed with butter or eggs belongs with the wet things
+    for i in items:
+        if baking and i.kind == "sugar" and i.group == DRY and i.first_use:
+            others = [o for o in items if o.first_use and o.kind != "sugar"]
+            near = ([o for o in others if o.first_use == i.first_use]
+                    or [o for o in others if o.first_use[0] == i.first_use[0]])
+            found = {o.group for o in near}
+            if WET in found and DRY not in found:
+                i.group = WET
 
-def group_section(items: list[Ingredient], steps: list[str], baking: bool) -> list[dict]:
-    by_step: dict[int, dict[int, list[Ingredient]]] = {}
-    unused = []
-    for ing in items:
-        if ing.first_use is None:
-            unused.append(ing)
-        else:
-            s, sent = ing.first_use
-            by_step.setdefault(s, {}).setdefault(sent, []).append(ing)
-
-    groups = []
-    for s in sorted(by_step):
-        sents = by_step[s]
-        finish: dict[str, list[Ingredient]] = {}
-        for k in list(sents):
-            for ing in list(sents[k]):
-                if label := finish_label(ing, steps):
-                    finish.setdefault(label, []).append(ing)
-                    sents[k].remove(ing)
-            if not sents[k]:
-                del sents[k]
-        clusters = [(k, sents[k], classify(sents[k])) for k in sorted(sents)]
-        kinds = {c[2] for c in clusters}
-        if len(clusters) > 1 and {"dry", "wet"} <= kinds:
-            merged: list[list] = []
-            for k, its, kind in clusters:
-                if merged and merged[-1][2] == kind:
-                    merged[-1][1].extend(its)
-                else:
-                    merged.append([k, list(its), kind])
-            parts = merged
-        else:
-            allits = [i for _, its, _ in clusters for i in its]
-            parts = [[clusters[0][0], allits, classify(allits)]] if allits else []
-        named = [(its, kind, {"dry": "Dry", "wet": "Wet"}[kind] if baking and kind != "mixed"
-                  else group_label([i.name for i in its])) for _k, its, kind in parts if its]
-        named += [(its, "mixed", label) for label, its in finish.items()]
-        for its, kind, label in named:
-            prev = groups[-1] if groups else None
-            if prev and prev["label"] == label and "mixed" in (kind, prev["kind"]):
-                prev["items"] += its
-                prev["last"] = s + 1
-                prev["caption"] = used_in(prev["step"], s + 1)
-            else:
-                groups.append({"kind": kind, "step": s + 1, "last": s + 1, "items": its,
-                               "label": label, "caption": used_in(s + 1, s + 1)})
-
-    if unused:
-        if groups:
-            groups.append({"kind": "other", "step": None, "items": unused,
-                           "label": "Extras",
-                           "caption": "Not in the steps: for serving or as needed"})
-        else:
-            groups.append({"kind": "other", "step": None, "items": unused,
-                           "label": None, "caption": None})
+    in_order = sorted(items, key=lambda i: (i.first_use or (999, 0), i.id))
+    groups = [{"label": label, "items": [i for i in in_order if i.group == label]} for label in ORDER]
+    groups = [g for g in groups if g["items"]]
+    # short lists don't need splitting up, least of all ones the recipe already named
+    if len(groups) < 2 or len(items) < (8 if titled else 5):
+        return [{"label": None, "items": in_order}]
     return groups
 
 
@@ -836,36 +779,32 @@ def build_card(raw: RawRecipe) -> dict:
 
     sections = []
     color = 0
-    all_groups = []
     for sec_idx, (purpose, _lines) in enumerate(raw.groups):
         items = [i for i in ings if i.section == sec_idx]
         if not items:
             continue
-        groups = group_section(items, raw.steps, baking)
-        if purpose and (len(items) < 5 or len(groups) < 2):
-            groups = [{"kind": classify(items), "step": None, "items": sorted(
-                items, key=lambda i: (i.first_use or (999, 0), i.id)),
-                "label": None, "caption": None}]
+        groups = group_section(items, raw.steps, baking, bool(purpose))
         for g in groups:
             g["color"] = color % 8
             for it in g["items"]:
                 it.color = g["color"]
             color += 1
-            all_groups.append(g)
         sections.append({"title": purpose, "groups": groups})
 
     # fill "dry ingredients"/"wet ingredients" references in steps
-    for segs in step_segments:
+    for n, segs in enumerate(step_segments):
         for seg in segs:
             if seg.get("group_ref") == "remaining":
                 rest = [i for i in ings if i.id in seg["ids"]]
                 seg["ref_color"] = rest[0].color
                 seg["ref_list"] = ", ".join(f"{i.name} {i.amount_label}".strip() for i in rest)
             elif "group_ref" in seg:
-                g = next((g for g in all_groups if g["kind"] == seg["group_ref"]), None)
-                if g:
-                    seg["ref_color"] = g["color"]
-                    seg["ref_list"] = ", ".join(i.name for i in g["items"])
+                label = DRY if seg["group_ref"] == "dry" else WET
+                named = [i for i in ings if i.group == label and (i.first_use is None or i.first_use[0] <= n)]
+                named = [i for i in named if i.section == named[0].section]
+                if named:
+                    seg["ref_color"] = named[0].color
+                    seg["ref_list"] = ", ".join(i.name for i in named)
 
     by_id = {i.id: i for i in ings}
     notes = sorted({i.note for i in ings if i.note})

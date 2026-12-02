@@ -112,9 +112,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .bar a:hover, .bar button:hover { text-decoration: underline; }
 .bar-right { display: flex; gap: 20px; }
 .bar button { border: 0; background: none; padding: 0; font-weight: 600; }
-.bar button[aria-pressed="true"]::before {
-  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--m2); margin-right: 7px; vertical-align: 1px;
+.bar .switch { display: inline-flex; align-items: center; gap: 8px; }
+.bar .switch:hover { text-decoration: none; }
+.switch::after {
+  content: ""; flex: none; width: 34px; height: 20px; border-radius: 10px;
+  background: radial-gradient(circle at 10px 50%, var(--paper) 7px, transparent 7.5px) var(--grey);
+}
+.switch[aria-checked="true"]::after {
+  background: radial-gradient(circle at 24px 50%, var(--paper) 7px, transparent 7.5px) var(--m2);
 }
 
 .sheet { max-width: 1160px; margin: 0 auto; padding: 40px 32px 64px; }
@@ -144,7 +149,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .sec:first-of-type { margin-top: 0; }
 .grp { margin: 0 0 28px; }
 .tape {
-  display: inline-block; margin: 0 0 2px; padding: 3px 16px 1px;
+  display: inline-block; margin: 0 0 8px; padding: 3px 16px 1px;
   font: 400 19px/1.3 var(--marker); color: var(--m);
   background:
     linear-gradient(90deg, rgba(255,255,255,.18) 0 8%, transparent 8% 92%, rgba(0,0,0,.04) 92%),
@@ -153,7 +158,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
   transform: rotate(-1.3deg);
 }
 .grp:nth-of-type(even) .tape { transform: rotate(.9deg); }
-.cap { margin: 4px 0 8px; font-size: 14px; color: var(--grey); }
 .grp ul { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--rule); }
 
 .row {

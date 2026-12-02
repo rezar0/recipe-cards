@@ -52,7 +52,7 @@
           <span class="n" aria-hidden="true">{{ loop.index }}</span>
           <p>{% for sg in segs -%}
             {%- if sg.chips is defined -%}
-              <span class="ing m{{ c.ing[sg.ing].color }}">{{ sg.text }}</span>{% for ch in sg.chips %} <span class="qty m{{ c.ing[ch.ing].color }}">{{ ch.amt }}</span>{% endfor %}
+              <span class="ing m{{ c.ing[sg.ing].color }}">{{ sg.text }}</span>{% for ch in sg.chips %} <span class="qty m{{ c.ing[ch.ing].color }}">({{ ch.amt }})</span>{% endfor %}
             {%- elif sg.group_ref is defined and sg.ref_list is defined -%}
               <span class="ing m{{ sg.ref_color }}">{{ sg.text }}</span> <span class="qty ref m{{ sg.ref_color }}">({{ sg.ref_list }})</span>
             {%- else -%}{{ sg.text }}{%- endif -%}

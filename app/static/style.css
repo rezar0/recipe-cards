@@ -193,10 +193,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .step p { margin: 0; font-size: 18.5px; line-height: 1.65; max-width: 64ch; }
 .step.done p { color: var(--grey); }
 
-.ing { font-weight: 650; }
+.ing { font-weight: 700; color: var(--m); }
 .qty { font-weight: 700; color: var(--m); white-space: nowrap; }
 .qty.ref { font-weight: 500; white-space: normal; }
-.step.done .qty { color: inherit; }
+.step.done .ing, .step.done .qty { color: inherit; }
 
 .foot { margin-top: 48px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 14px; color: var(--grey); max-width: 80ch; }
 .foot p { margin: 4px 0; }

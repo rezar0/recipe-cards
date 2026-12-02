@@ -3,8 +3,8 @@
 Paste a recipe link or recipe text. Get back a clean card that:
 
 - shows **weights in grams** where weight makes sense (flour, sugar, butter, liquids...), with the original cup/spoon amount in grey beside it
-- puts the **amount next to every ingredient inside the steps** ("Whisk the flour **270 g**, baking soda **6 g**...")
-- **sorts ingredients into a few groups**, each labeled on a strip of masking tape: *Dry*, *Wet*, *Add-ins* for baking, *Main*, *Seasoning*, *Sauce & liquids* for cooking, and *To finish* for toppings and sides. Short lists aren't split up. Each group has its own marker color, and amounts in the steps use the same color.
+- puts the **amount next to every ingredient inside the steps** ("Whisk the flour **(270 g)**, baking soda **(6 g)**...")
+- **sorts ingredients into a few groups**, each labeled on a strip of masking tape: *Dry*, *Wet*, *Add-ins* for baking, *Main*, *Seasoning*, *Sauce & liquids* for cooking, and *To finish* for toppings and sides. Short lists aren't split up. Each group has its own marker color, and ingredients in the steps use the same color.
 
 No AI or outside APIs. Recipe pages are read from the structured recipe data most sites embed for Google ([recipe-scrapers](https://github.com/hhursev/recipe-scrapers)). Ingredient lines are parsed by a small local model ([ingredient-parser-nlp](https://github.com/strangetom/ingredient-parser)).
 
